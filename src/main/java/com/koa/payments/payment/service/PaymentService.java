@@ -1,9 +1,12 @@
 package com.koa.payments.payment.service;
 
+import java.util.List;
+
 import com.koa.payments.payment.dto.CreatePaymentRequest;
 import com.koa.payments.payment.dto.PaymentResponse;
 import com.koa.payments.payment.entity.PaymentEntity;
 import com.koa.payments.payment.exception.DuplicatePaymentException;
+import com.koa.payments.payment.exception.PaymentsNotFoundException;
 import com.koa.payments.payment.mapper.PaymentMapper;
 import com.koa.payments.payment.repository.PaymentRepository;
 import org.hibernate.exception.ConstraintViolationException;
@@ -38,6 +41,20 @@ public class PaymentService {
 			}
 			throw exception;
 		}
+	}
+
+	@Transactional(readOnly = true)
+	public List<PaymentResponse> getPaymentsByCreditNumber(String creditNumber) {
+		List<PaymentEntity> payments = paymentRepository
+				.findByCreditNumberOrderByDateDescIdDesc(creditNumber);
+
+		if (payments.isEmpty()) {
+			throw new PaymentsNotFoundException();
+		}
+
+		return payments.stream()
+				.map(paymentMapper::toResponse)
+				.toList();
 	}
 
 	private boolean violatesIdempotencyConstraint(Throwable exception) {

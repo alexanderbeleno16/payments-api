@@ -3,6 +3,7 @@ package com.koa.payments.shared.exception;
 import java.util.UUID;
 
 import com.koa.payments.payment.exception.DuplicatePaymentException;
+import com.koa.payments.payment.exception.PaymentsNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -28,6 +29,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 				HttpStatus.CONFLICT,
 				"Duplicate payment",
 				"A payment with the same credit number, date, and value already exists");
+	}
+
+	@ExceptionHandler(PaymentsNotFoundException.class)
+	ProblemDetail handlePaymentsNotFound() {
+		return problemDetail(
+				HttpStatus.NOT_FOUND,
+				"Payments not found",
+				"No payments were found for the requested credit number");
 	}
 
 	@ExceptionHandler(Exception.class)
