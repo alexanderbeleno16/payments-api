@@ -22,7 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @SpringBootTest(properties = {
 		"spring.datasource.url=jdbc:tc:postgresql:17.10-alpine:///payments_test",
 		"spring.datasource.username=test",
-		"spring.datasource.password=test"
+		"spring.datasource.password=test",
+		"security.api-key=test-api-key"
 })
 @Transactional
 class PaymentSchemaIntegrationTest {

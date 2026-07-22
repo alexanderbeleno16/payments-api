@@ -17,8 +17,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -28,7 +26,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
 		"spring.datasource.url=jdbc:tc:postgresql:17.10-alpine:///payments_test",
 		"spring.datasource.username=test",
-		"spring.datasource.password=test"
+		"spring.datasource.password=test",
+		"security.api-key=test-api-key"
 })
 @AutoConfigureMockMvc(addFilters = true)
 @Transactional
@@ -132,8 +131,7 @@ class PaymentCreationIntegrationTest {
 
 	private ResultActions postPayment(String requestBody) throws Exception {
 		return mockMvc.perform(post("/payments")
-				.with(user("api-client"))
-				.with(csrf())
+				.header("X-API-KEY", "test-api-key")
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(requestBody));
 	}

@@ -12,7 +12,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -21,7 +20,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
 		"spring.datasource.url=jdbc:tc:postgresql:17.10-alpine:///payments_test",
 		"spring.datasource.username=test",
-		"spring.datasource.password=test"
+		"spring.datasource.password=test",
+		"security.api-key=test-api-key"
 })
 @AutoConfigureMockMvc(addFilters = true)
 @Transactional
@@ -41,7 +41,7 @@ class PaymentQueryIntegrationTest {
 		insertPayment("99999", "999.00", LocalDate.of(2026, 12, 31));
 
 		mockMvc.perform(get("/payments/{numeroCredito}", "12345")
-					.with(user("api-client")))
+					.header("X-API-KEY", "test-api-key"))
 				.andExpect(status().isOk())
 				.andExpect(content().contentType(MediaType.APPLICATION_JSON))
 				.andExpect(jsonPath("$.length()").value(3))
@@ -59,7 +59,7 @@ class PaymentQueryIntegrationTest {
 	@Test
 	void returnsNotFoundWhenCreditHasNoPayments() throws Exception {
 		mockMvc.perform(get("/payments/{numeroCredito}", "missing-credit")
-					.with(user("api-client")))
+					.header("X-API-KEY", "test-api-key"))
 				.andExpect(status().isNotFound())
 				.andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
 				.andExpect(jsonPath("$.title").value("Payments not found"))

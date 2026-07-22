@@ -16,8 +16,6 @@ import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -25,7 +23,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {
 		"spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
-				+ "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration"
+				+ "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration,"
+				+ "org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration",
+		"security.api-key=test-api-key"
 })
 @AutoConfigureMockMvc(addFilters = true)
 @ExtendWith(OutputCaptureExtension.class)
@@ -43,8 +43,7 @@ class PaymentControllerErrorHandlingTest {
 				.thenThrow(new IllegalStateException("sensitive database password=super-secret"));
 
 		mockMvc.perform(post("/payments")
-					.with(user("api-client"))
-					.with(csrf())
+					.header("X-API-KEY", "test-api-key")
 					.contentType(MediaType.APPLICATION_JSON)
 					.content("""
 							{
