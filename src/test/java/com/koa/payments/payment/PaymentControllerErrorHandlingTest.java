@@ -1,5 +1,8 @@
 package com.koa.payments.payment;
 
+import java.util.UUID;
+
+import com.jayway.jsonpath.JsonPath;
 import com.koa.payments.payment.service.PaymentService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -12,8 +15,11 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -42,7 +48,7 @@ class PaymentControllerErrorHandlingTest {
 		when(paymentService.createPayment(any()))
 				.thenThrow(new IllegalStateException("sensitive database password=super-secret"));
 
-		mockMvc.perform(post("/payments")
+		String responseBody = mockMvc.perform(post("/payments")
 					.header("X-API-KEY", "test-api-key")
 					.contentType(MediaType.APPLICATION_JSON)
 					.content("""
@@ -58,9 +64,15 @@ class PaymentControllerErrorHandlingTest {
 				.andExpect(jsonPath("$.status").value(500))
 				.andExpect(jsonPath("$.detail").value("An unexpected error occurred"))
 				.andExpect(content().string(not(containsString("super-secret"))))
-				.andExpect(content().string(not(containsString("IllegalStateException"))));
+				.andExpect(content().string(not(containsString("IllegalStateException"))))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
 
-		org.junit.jupiter.api.Assertions.assertFalse(output.getAll().contains("super-secret"));
+		String errorId = JsonPath.read(responseBody, "$.errorId");
+		assertDoesNotThrow(() -> UUID.fromString(errorId));
+		assertTrue(output.getAll().contains("errorId=" + errorId));
+		assertFalse(output.getAll().contains("super-secret"));
 	}
 
 }

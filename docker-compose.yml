@@ -3,6 +3,12 @@ name: payments-api
 services:
   database:
     image: postgres:17.10-alpine
+    command:
+      - postgres
+      - -c
+      - log_error_verbosity=terse
+      - -c
+      - log_min_error_statement=panic
     environment:
       POSTGRES_DB: ${DB_NAME:?DB_NAME is required}
       POSTGRES_USER: ${DB_USERNAME:?DB_USERNAME is required}
@@ -29,6 +35,12 @@ services:
     depends_on:
       database:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://localhost:8080/health | grep -qx OK"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
     ports:
       - "8080:8080"
     restart: unless-stopped

@@ -5,11 +5,14 @@ import java.time.LocalDate;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,6 +20,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -31,6 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @AutoConfigureMockMvc(addFilters = true)
 @Transactional
+@ExtendWith(OutputCaptureExtension.class)
 class PaymentCreationIntegrationTest {
 
 	private static final String VALID_PAYMENT = """
@@ -100,7 +107,7 @@ class PaymentCreationIntegrationTest {
 	}
 
 	@Test
-	void returnsConflictForExactDuplicate() throws Exception {
+	void returnsConflictForExactDuplicateWithoutLoggingFinancialData(CapturedOutput output) throws Exception {
 		postPayment(VALID_PAYMENT).andExpect(status().isCreated());
 
 		postPayment(VALID_PAYMENT)
@@ -110,6 +117,41 @@ class PaymentCreationIntegrationTest {
 				.andExpect(jsonPath("$.status").value(409))
 				.andExpect(jsonPath("$.detail").value(
 						"A payment with the same credit number, date, and value already exists"));
+
+		assertFalse(output.getAll().contains("12345"));
+		assertFalse(output.getAll().contains("250000"));
+	}
+
+	@Test
+	void roundTripsMaximumValidFinancialValueExactly() throws Exception {
+		String exactValue = "12345678901234567.89";
+
+		String responseBody = postPayment(paymentJson("MAX-VALUE", exactValue, "2026-02-18"))
+				.andExpect(status().isCreated())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+
+		assertTrue(responseBody.contains("\"valor\":" + exactValue));
+		BigDecimal storedValue = jdbcTemplate.queryForObject(
+				"SELECT valor FROM payments WHERE numero_credito = ?",
+				BigDecimal.class,
+				"MAX-VALUE");
+		assertEquals(new BigDecimal(exactValue), storedValue);
+	}
+
+	@Test
+	void acceptsDistinctTwoDecimalValuesForTheSameCreditAndDate() throws Exception {
+		postPayment(paymentJson("DISTINCT-VALUES", "1.00", "2026-02-18"))
+				.andExpect(status().isCreated());
+		postPayment(paymentJson("DISTINCT-VALUES", "1.01", "2026-02-18"))
+				.andExpect(status().isCreated());
+
+		Integer storedPayments = jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM payments WHERE numero_credito = ?",
+				Integer.class,
+				"DISTINCT-VALUES");
+		assertEquals(2, storedPayments);
 	}
 
 	@Test
@@ -142,6 +184,9 @@ class PaymentCreationIntegrationTest {
 				Arguments.of(paymentJson("   ", "250000", "2026-02-18")),
 				Arguments.of(paymentJson("12345", "0", "2026-02-18")),
 				Arguments.of(paymentJson("12345", "-0.01", "2026-02-18")),
+				Arguments.of(paymentJson("12345", "0.001", "2026-02-18")),
+				Arguments.of(paymentJson("12345", "1.001", "2026-02-18")),
+				Arguments.of(paymentJson("12345", "100000000000000000.00", "2026-02-18")),
 				Arguments.of("{\"valor\":250000,\"fecha\":\"2026-02-18\"}"),
 				Arguments.of("{\"numeroCredito\":\"12345\",\"fecha\":\"2026-02-18\"}"),
 				Arguments.of("{\"numeroCredito\":\"12345\",\"valor\":250000}"));

@@ -9,36 +9,38 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 public final class ApiKeyFilter extends OncePerRequestFilter {
 
 	static final String API_KEY_HEADER = "X-API-KEY";
-	private static final String PUBLIC_HEALTH_PATH = "/health";
 
 	private final byte[] expectedApiKey;
 	private final AuthenticationEntryPoint authenticationEntryPoint;
+	private final RequestMatcher publicRequestMatcher;
 
-	public ApiKeyFilter(String expectedApiKey, AuthenticationEntryPoint authenticationEntryPoint) {
+	public ApiKeyFilter(
+			String expectedApiKey,
+			AuthenticationEntryPoint authenticationEntryPoint,
+			RequestMatcher publicRequestMatcher) {
 		if (expectedApiKey == null || expectedApiKey.isBlank()) {
 			throw new IllegalArgumentException("The configured API key must not be blank");
 		}
 
 		this.expectedApiKey = expectedApiKey.getBytes(StandardCharsets.UTF_8);
 		this.authenticationEntryPoint = authenticationEntryPoint;
+		this.publicRequestMatcher = publicRequestMatcher;
 	}
 
 	@Override
 	protected boolean shouldNotFilter(HttpServletRequest request) {
-		String healthPath = request.getContextPath() + PUBLIC_HEALTH_PATH;
-		return HttpMethod.GET.matches(request.getMethod())
-				&& healthPath.equals(request.getRequestURI());
+		return publicRequestMatcher.matches(request);
 	}
 
 	@Override

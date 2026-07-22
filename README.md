@@ -16,7 +16,7 @@ Requirements: Docker Engine with Docker Compose v2.
 3. Build and start the API and PostgreSQL:
 
    ```powershell
-   docker compose up --build
+   docker compose up --build --wait
    ```
 
 4. Open `http://localhost:8080/health`; the exact response is `OK`.
@@ -64,7 +64,7 @@ curl.exe -i -X POST http://localhost:8080/payments `
   -d '{"numeroCredito":"12345","valor":250000,"fecha":"2026-02-18"}'
 ```
 
-The first request returns `201`. Repeating the same `numeroCredito`, `fecha`, and `valor` returns `409 Conflict`.
+The first request returns `201`. Repeating the same `numeroCredito`, `fecha`, and `valor` returns `409 Conflict`. `valor` must be greater than zero and fit PostgreSQL `NUMERIC(19,2)`: at most 17 integer digits and 2 fractional digits. Unsupported values return `400`; the API never rounds them silently.
 
 ### List payments for a credit
 
@@ -111,6 +111,8 @@ The unique B-tree created by `uk_payments_credit_date_value (numero_credito, fec
 ## Error contract
 
 Validation and application errors use Spring `ProblemDetail` responses. Invalid or malformed requests return `400`, duplicates return `409`, missing payment histories return `404`, and unexpected failures return a generic `500` with an `errorId`. Missing or invalid API keys return `401`. Unexpected errors are logged with controlled metadata without returning stack traces to clients.
+
+The delivered Compose configuration suppresses handled Hibernate tuple details and configures PostgreSQL to retain generic constraint errors without logging tuple details or failed statements. This privacy setting applies only to this Compose deployment; external PostgreSQL environments need equivalent logging configuration.
 
 ## Production analysis
 

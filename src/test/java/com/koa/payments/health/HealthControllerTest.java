@@ -39,6 +39,15 @@ class HealthControllerTest {
 	}
 
 	@Test
+	void protectsHealthLookalikePathsWithoutAuthentication() throws Exception {
+		mockMvc.perform(get("/health/"))
+				.andExpect(status().isUnauthorized());
+
+		mockMvc.perform(get("/healthz"))
+				.andExpect(status().isUnauthorized());
+	}
+
+	@Test
 	void rejectsProtectedRequestWithoutCreatingSession() throws Exception {
 		mockMvc.perform(get("/payments"))
 				.andExpect(result -> assertNull(result.getRequest().getSession(false)))

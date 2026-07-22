@@ -11,9 +11,14 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
+
+	private static final RequestMatcher PUBLIC_HEALTH_REQUEST = request ->
+			HttpMethod.GET.matches(request.getMethod())
+					&& (request.getContextPath() + "/health").equals(request.getRequestURI());
 
 	private final String apiKey;
 
@@ -25,7 +30,10 @@ public class SecurityConfig {
 	SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 		AuthenticationEntryPoint unauthorizedEntryPoint =
 				new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED);
-		ApiKeyFilter apiKeyFilter = new ApiKeyFilter(apiKey, unauthorizedEntryPoint);
+		ApiKeyFilter apiKeyFilter = new ApiKeyFilter(
+				apiKey,
+				unauthorizedEntryPoint,
+				PUBLIC_HEALTH_REQUEST);
 
 		return http
 				.csrf(csrf -> csrf.disable())
@@ -36,7 +44,7 @@ public class SecurityConfig {
 				.exceptionHandling(exceptions -> exceptions
 						.authenticationEntryPoint(unauthorizedEntryPoint))
 				.authorizeHttpRequests(authorize -> authorize
-						.requestMatchers(HttpMethod.GET, "/health").permitAll()
+						.requestMatchers(PUBLIC_HEALTH_REQUEST).permitAll()
 						.anyRequest().authenticated())
 				.addFilterBefore(apiKeyFilter, UsernamePasswordAuthenticationFilter.class)
 				.build();
