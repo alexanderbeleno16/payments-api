@@ -2,6 +2,7 @@ package com.koa.payments.payment;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -39,6 +40,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 @ExtendWith(OutputCaptureExtension.class)
 class PaymentCreationIntegrationTest {
+
+	private static final Pattern DATABASE_DETAIL = Pattern.compile(
+			"(?m)(?:^|\\s)(?:DETAIL|STATEMENT):(?=\\s|$)");
+	private static final Pattern HIBERNATE_JDBC_ERROR = Pattern.compile(
+			"(?m)(?:^|\\s)(?:(?:org\\.hibernate|o\\.h)\\.engine\\.jdbc\\.spi\\.SqlExceptionHelper"
+					+ "|o\\.h\\.e\\.j\\.s\\.SqlExceptionHelper|JDBC exception executing SQL)(?=\\s|:)");
+	private static final Pattern PAYMENT_DML = Pattern.compile(
+			"(?i)\\b(?:insert\\s+into|update|delete\\s+from)\\s+"
+					+ "(?:(?:\"[^\"]+\"|[a-z_][\\w$]*)\\s*\\.\\s*)?(?:\"payments\"|payments)"
+					+ "(?=\\s|\\(|;|$)");
+	private static final Pattern STACK_FRAME = Pattern.compile("(?m)^\\s*at\\s+\\S");
+	private static final Pattern CAUSED_BY = Pattern.compile("(?m)^\\s*Caused by:");
+	private static final Pattern EXCEPTION_DUMP = Pattern.compile(
+			"(?m)^\\s*(?:Suppressed:\\s*)?[\\w.$]+(?:Exception|Error)(?::[^\\r\\n]*)?\\s*$");
 
 	private static final String VALID_PAYMENT = """
 			{
@@ -90,6 +105,79 @@ class PaymentCreationIntegrationTest {
 				.andExpect(jsonPath("$.detail").value("Request validation failed"));
 	}
 
+	@ParameterizedTest
+	@MethodSource("missingRequiredCreditNumberRequests")
+	void rejectsMissingRequiredCreditNumberWithoutPersistence(String requestBody) throws Exception {
+		Integer paymentsBefore = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM payments", Integer.class);
+
+		postPayment(requestBody)
+				.andExpect(status().isBadRequest())
+				.andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+				.andExpect(jsonPath("$.title").value("Invalid request"))
+				.andExpect(jsonPath("$.status").value(400))
+				.andExpect(jsonPath("$.detail").value("Request validation failed"))
+				.andExpect(jsonPath("$.instance").value("/payments"))
+				.andExpect(jsonPath("$.errors.length()").value(1))
+				.andExpect(jsonPath("$.errors[0].field").value("numeroCredito"))
+				.andExpect(jsonPath("$.errors[0].messages.length()").value(1))
+				.andExpect(jsonPath("$.errors[0].messages[0]").value("must not be blank"))
+				.andExpect(jsonPath("$.errors[0].messages[1]").doesNotExist())
+				.andExpect(jsonPath("$.errors[1]").doesNotExist())
+				.andExpect(jsonPath("$.errors[0].rejectedValue").doesNotExist())
+				.andExpect(jsonPath("$.errors[0].objectName").doesNotExist())
+				.andExpect(jsonPath("$.errors[0].codes").doesNotExist())
+				.andExpect(jsonPath("$.exception").doesNotExist())
+				.andExpect(jsonPath("$.trace").doesNotExist())
+				.andExpect(jsonPath("$.stackTrace").doesNotExist());
+
+		Integer paymentsAfter = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM payments", Integer.class);
+		assertEquals(paymentsBefore, paymentsAfter);
+	}
+
+	@Test
+	void reportsThePublicFieldErrorForZeroValue() throws Exception {
+		postPayment(paymentJson("12345", "0", "2026-02-18"))
+				.andExpect(status().isBadRequest())
+				.andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+				.andExpect(jsonPath("$.title").value("Invalid request"))
+				.andExpect(jsonPath("$.status").value(400))
+				.andExpect(jsonPath("$.detail").value("Request validation failed"))
+				.andExpect(jsonPath("$.instance").value("/payments"))
+				.andExpect(jsonPath("$.errors[0].field").value("valor"))
+				.andExpect(jsonPath("$.errors[0].messages[0]").value("must be greater than 0"))
+				.andExpect(jsonPath("$.errors[0].messages[1]").doesNotExist())
+				.andExpect(jsonPath("$.errors[1]").doesNotExist());
+	}
+
+	@Test
+	void reportsMultipleInvalidFieldsInDeterministicPublicFieldOrder() throws Exception {
+		postPayment("{}")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errors[0].field").value("fecha"))
+				.andExpect(jsonPath("$.errors[0].messages[0]").value("must not be null"))
+				.andExpect(jsonPath("$.errors[1].field").value("numeroCredito"))
+				.andExpect(jsonPath("$.errors[1].messages[0]").value("must not be blank"))
+				.andExpect(jsonPath("$.errors[2].field").value("valor"))
+				.andExpect(jsonPath("$.errors[2].messages[0]").value("must not be null"))
+				.andExpect(jsonPath("$.errors[3]").doesNotExist());
+	}
+
+	@Test
+	void groupsAndSortsMultipleMessagesForTheSamePublicField() throws Exception {
+		postPayment(paymentJson("12345", "-0.001", "2026-02-18"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errors[0].field").value("valor"))
+				.andExpect(jsonPath("$.errors[0].messages[0]").value("must be greater than 0"))
+				.andExpect(jsonPath("$.errors[0].messages[1]").value(
+						"must have at most 17 integer digits and 2 fraction digits"))
+				.andExpect(jsonPath("$.errors[0].messages[2]").doesNotExist())
+				.andExpect(jsonPath("$.errors[1]").doesNotExist())
+				.andExpect(jsonPath("$.errors[0].rejectedValue").doesNotExist())
+				.andExpect(jsonPath("$.errors[0].objectName").doesNotExist())
+				.andExpect(jsonPath("$.errors[0].codes").doesNotExist())
+				.andExpect(jsonPath("$.stackTrace").doesNotExist());
+	}
+
 	@Test
 	void rejectsInvalidIsoDateWithBadRequest() throws Exception {
 		postPayment("""
@@ -107,10 +195,31 @@ class PaymentCreationIntegrationTest {
 	}
 
 	@Test
-	void returnsConflictForExactDuplicateWithoutLoggingFinancialData(CapturedOutput output) throws Exception {
-		postPayment(VALID_PAYMENT).andExpect(status().isCreated());
+	void rejectsHandledValidationWithoutLoggingFinancialData(CapturedOutput output) throws Exception {
+		String creditNumber = "LOG-VALIDATION-CREDIT-7841";
+		String value = "784123.456";
+		String date = "2042-11-23";
 
-		postPayment(VALID_PAYMENT)
+		postPayment(paymentJson(creditNumber, value, date))
+				.andExpect(status().isBadRequest())
+				.andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+				.andExpect(jsonPath("$.title").value("Invalid request"))
+				.andExpect(jsonPath("$.status").value(400))
+				.andExpect(jsonPath("$.detail").value("Request validation failed"));
+
+		assertFinancialTupleAndPersistenceDiagnosticsAreAbsent(output.getAll(), creditNumber, value, date);
+	}
+
+	@Test
+	void returnsConflictForExactDuplicateWithoutLoggingFinancialData(CapturedOutput output) throws Exception {
+		String creditNumber = "LOG-DUPLICATE-CREDIT-9157";
+		String value = "915724.68";
+		String date = "2041-08-26";
+		String payment = paymentJson(creditNumber, value, date);
+
+		postPayment(payment).andExpect(status().isCreated());
+
+		postPayment(payment)
 				.andExpect(status().isConflict())
 				.andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
 				.andExpect(jsonPath("$.title").value("Duplicate payment"))
@@ -118,8 +227,7 @@ class PaymentCreationIntegrationTest {
 				.andExpect(jsonPath("$.detail").value(
 						"A payment with the same credit number, date, and value already exists"));
 
-		assertFalse(output.getAll().contains("12345"));
-		assertFalse(output.getAll().contains("250000"));
+		assertFinancialTupleAndPersistenceDiagnosticsAreAbsent(output.getAll(), creditNumber, value, date);
 	}
 
 	@Test
@@ -178,6 +286,19 @@ class PaymentCreationIntegrationTest {
 				.content(requestBody));
 	}
 
+	private static void assertFinancialTupleAndPersistenceDiagnosticsAreAbsent(
+			String logs, String creditNumber, String value, String date) {
+		assertFalse(logs.contains(creditNumber));
+		assertFalse(logs.contains(value));
+		assertFalse(logs.contains(date));
+		assertFalse(DATABASE_DETAIL.matcher(logs).find());
+		assertFalse(HIBERNATE_JDBC_ERROR.matcher(logs).find());
+		assertFalse(PAYMENT_DML.matcher(logs).find());
+		assertFalse(STACK_FRAME.matcher(logs).find());
+		assertFalse(CAUSED_BY.matcher(logs).find());
+		assertFalse(EXCEPTION_DUMP.matcher(logs).find());
+	}
+
 	private static Stream<Arguments> invalidValidatedRequests() {
 		return Stream.of(
 				Arguments.of(paymentJson("", "250000", "2026-02-18")),
@@ -190,6 +311,14 @@ class PaymentCreationIntegrationTest {
 				Arguments.of("{\"valor\":250000,\"fecha\":\"2026-02-18\"}"),
 				Arguments.of("{\"numeroCredito\":\"12345\",\"fecha\":\"2026-02-18\"}"),
 				Arguments.of("{\"numeroCredito\":\"12345\",\"valor\":250000}"));
+	}
+
+	private static Stream<Arguments> missingRequiredCreditNumberRequests() {
+		return Stream.of(
+				Arguments.of("{\"valor\":250000,\"fecha\":\"2026-02-18\"}"),
+				Arguments.of("{\"numeroCredito\":null,\"valor\":250000,\"fecha\":\"2026-02-18\"}"),
+				Arguments.of(paymentJson("", "250000", "2026-02-18")),
+				Arguments.of(paymentJson("   ", "250000", "2026-02-18")));
 	}
 
 	private static String paymentJson(String creditNumber, String value, String date) {

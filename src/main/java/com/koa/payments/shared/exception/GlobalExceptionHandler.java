@@ -1,7 +1,14 @@
 package com.koa.payments.shared.exception;
 
+import java.lang.reflect.Field;
+import java.util.List;
+import java.util.Map;
+import java.util.SortedSet;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.UUID;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.koa.payments.payment.exception.DuplicatePaymentException;
 import com.koa.payments.payment.exception.PaymentsNotFoundException;
 import org.slf4j.Logger;
@@ -12,6 +19,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -69,6 +77,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 				HttpStatus.BAD_REQUEST,
 				"Invalid request",
 				"Request validation failed");
+		problem.setProperty("errors", validationErrors(exception));
 		return handleExceptionInternal(exception, problem, headers, status, request);
 	}
 
@@ -89,6 +98,39 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
 		problem.setTitle(title);
 		return problem;
+	}
+
+	private List<ValidationError> validationErrors(MethodArgumentNotValidException exception) {
+		Map<String, String> jsonPropertyNames = jsonPropertyNames(exception.getBindingResult().getTarget());
+		Map<String, SortedSet<String>> messagesByField = new TreeMap<>();
+
+		for (FieldError error : exception.getBindingResult().getFieldErrors()) {
+			String field = jsonPropertyNames.getOrDefault(error.getField(), error.getField());
+			String message = error.getDefaultMessage() == null ? "is invalid" : error.getDefaultMessage();
+			messagesByField.computeIfAbsent(field, ignored -> new TreeSet<>()).add(message);
+		}
+
+		return messagesByField.entrySet().stream()
+				.map(entry -> new ValidationError(entry.getKey(), List.copyOf(entry.getValue())))
+				.toList();
+	}
+
+	private Map<String, String> jsonPropertyNames(Object target) {
+		if (target == null) {
+			return Map.of();
+		}
+
+		Map<String, String> propertyNames = new TreeMap<>();
+		for (Field field : target.getClass().getDeclaredFields()) {
+			JsonProperty jsonProperty = field.getAnnotation(JsonProperty.class);
+			if (jsonProperty != null && !jsonProperty.value().isBlank()) {
+				propertyNames.put(field.getName(), jsonProperty.value());
+			}
+		}
+		return propertyNames;
+	}
+
+	private record ValidationError(String field, List<String> messages) {
 	}
 
 }

@@ -11,16 +11,19 @@ import jakarta.validation.constraints.Positive;
 
 public record CreatePaymentRequest(
 		@JsonProperty("numeroCredito")
-		@NotBlank
+		@NotBlank(message = "must not be blank")
 		String creditNumber,
 
 		@JsonProperty("valor")
-		@NotNull
-		@Positive
-		@Digits(integer = 17, fraction = 2)
+		@NotNull(message = "must not be null")
+		@Positive(message = "must be greater than 0")
+		@Digits(
+				integer = 17,
+				fraction = 2,
+				message = "must have at most 17 integer digits and 2 fraction digits")
 		BigDecimal value,
 
 		@JsonProperty("fecha")
-		@NotNull
+		@NotNull(message = "must not be null")
 		LocalDate date) {
 }

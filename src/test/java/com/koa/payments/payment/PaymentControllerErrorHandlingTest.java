@@ -1,6 +1,7 @@
 package com.koa.payments.payment;
 
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import com.jayway.jsonpath.JsonPath;
 import com.koa.payments.payment.service.PaymentService;
@@ -17,6 +18,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,6 +39,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ExtendWith(OutputCaptureExtension.class)
 class PaymentControllerErrorHandlingTest {
 
+	private static final Pattern STACK_FRAME = Pattern.compile("(?m)^\\s*at\\s+\\S");
+	private static final Pattern CAUSED_BY = Pattern.compile("(?m)^\\s*Caused by:");
+	private static final Pattern EXCEPTION_DUMP = Pattern.compile(
+			"(?m)^\\s*(?:Suppressed:\\s*)?[\\w.$]+(?:Exception|Error)(?::[^\\r\\n]*)?\\s*$");
+
 	@Autowired
 	private MockMvc mockMvc;
 
@@ -45,8 +52,14 @@ class PaymentControllerErrorHandlingTest {
 
 	@Test
 	void returnsNonLeakingProblemDetailForUnexpectedError(CapturedOutput output) throws Exception {
+		IllegalStateException exception = new IllegalStateException("sensitive database password=super-secret");
+		exception.setStackTrace(new StackTraceElement[] {
+				new StackTraceElement("ControlledPaymentGateway", "create", "ControlledPaymentGateway.java", 41)
+		});
 		when(paymentService.createPayment(any()))
-				.thenThrow(new IllegalStateException("sensitive database password=super-secret"));
+				.thenAnswer(invocation -> {
+					throw exception;
+				});
 
 		String responseBody = mockMvc.perform(post("/payments")
 					.header("X-API-KEY", "test-api-key")
@@ -71,8 +84,17 @@ class PaymentControllerErrorHandlingTest {
 
 		String errorId = JsonPath.read(responseBody, "$.errorId");
 		assertDoesNotThrow(() -> UUID.fromString(errorId));
-		assertTrue(output.getAll().contains("errorId=" + errorId));
-		assertFalse(output.getAll().contains("super-secret"));
+
+		String logs = output.getAll();
+		String expectedMetadata = "Unhandled application error. errorId=" + errorId
+				+ ", exceptionType=java.lang.IllegalStateException, "
+				+ "origin=ControlledPaymentGateway.create(ControlledPaymentGateway.java:41)";
+		assertEquals(1, logs.lines().filter(line -> line.contains("errorId=" + errorId)).count());
+		assertTrue(logs.lines().anyMatch(line -> line.endsWith(expectedMetadata)));
+		assertFalse(logs.contains("super-secret"));
+		assertFalse(STACK_FRAME.matcher(logs).find());
+		assertFalse(CAUSED_BY.matcher(logs).find());
+		assertFalse(EXCEPTION_DUMP.matcher(logs).find());
 	}
 
 }
