@@ -1,31 +1,31 @@
-# Payments API
+# API de pagos
 
-REST API for recording and retrieving credit payments. It uses Java 17, Spring Boot 4.1.0, PostgreSQL 17.10, layered architecture, API-key authentication, and Docker Compose.
+API REST para registrar y consultar pagos de créditos. Utiliza Java 17, Spring Boot 4.1.0, PostgreSQL 17.10, arquitectura en capas, autenticación mediante API Key y Docker Compose.
 
-## Run with Docker
+## Ejecución con Docker
 
-Requirements: Docker Engine with Docker Compose v2.
+Requisitos: Docker Engine con Docker Compose v2.
 
-1. Create the local environment file:
+1. Cree el archivo de variables de entorno local:
 
    ```powershell
    Copy-Item .env.example .env
    ```
 
-2. Replace both `replace-with-...` placeholders in `.env`. Never commit this file.
-3. Build and start the API and PostgreSQL:
+2. Reemplace ambos valores `replace-with-...` en `.env`. Nunca incluya este archivo en un commit.
+3. Construya e inicie la API y PostgreSQL:
 
    ```powershell
    docker compose up --build --wait
    ```
 
-4. Open `http://localhost:8080/health`; the exact response is `OK`.
+4. Abra `http://localhost:8080/health`; la respuesta exacta es `OK`.
 
-For subsequent starts, use `docker compose up`. Stop and remove containers with `docker compose down`; add `-v` only when the local database data may be deleted.
+Para los inicios posteriores, utilice `docker compose up`. Detenga y elimine los contenedores con `docker compose down`; agregue `-v` únicamente cuando se puedan eliminar los datos de la base de datos local.
 
-## Architecture
+## Arquitectura
 
-Payment requests follow one direction: `controller -> service -> repository -> PostgreSQL`. DTO mapping is isolated from transport, business, and persistence responsibilities.
+Las solicitudes de pagos siguen una única dirección: `controller -> service -> repository -> PostgreSQL`. El mapeo de los DTO está aislado de las responsabilidades de transporte, negocio y persistencia.
 
 ```text
 src/main/java/com/koa/payments
@@ -43,19 +43,19 @@ src/main/java/com/koa/payments
 `-- PaymentsApiApplication.java
 ```
 
-The production schema has a single source of truth at [`src/main/resources/schema.sql`](src/main/resources/schema.sql). Spring initializes it and Hibernate validates the entity mapping at startup.
+El esquema de producción tiene una única fuente de verdad en [`src/main/resources/schema.sql`](src/main/resources/schema.sql). Spring lo inicializa y Hibernate valida el mapeo de las entidades durante el inicio.
 
 ## Endpoints
 
-Only `GET /health` is public. Every other request requires the `X-API-KEY` header.
+Solo `GET /health` es público. Todas las demás solicitudes requieren el encabezado `X-API-KEY`.
 
-| Method | Path | Result |
+| Método | Ruta | Resultado |
 |---|---|---|
-| `GET` | `/health` | `200 OK` with plain-text `OK` |
-| `POST` | `/payments` | `201 Created`, `400 Bad Request`, or `409 Conflict` |
-| `GET` | `/payments/{numeroCredito}` | `200 OK` or `404 Not Found`; newest payments appear first |
+| `GET` | `/health` | `200 OK` con `OK` como texto plano |
+| `POST` | `/payments` | `201 Created`, `400 Bad Request` o `409 Conflict` |
+| `GET` | `/payments/{numeroCredito}` | `200 OK` o `404 Not Found`; los pagos más recientes aparecen primero |
 
-### Create a payment
+### Crear un pago
 
 ```powershell
 curl.exe -i -X POST http://localhost:8080/payments `
@@ -64,85 +64,85 @@ curl.exe -i -X POST http://localhost:8080/payments `
   -d '{"numeroCredito":"12345","valor":250000,"fecha":"2026-02-18"}'
 ```
 
-The first request returns `201`. Repeating the same `numeroCredito`, `fecha`, and `valor` returns `409 Conflict`. `valor` must be greater than zero and fit PostgreSQL `NUMERIC(19,2)`: at most 17 integer digits and 2 fractional digits. Unsupported values return `400`; the API never rounds them silently.
+La primera solicitud devuelve `201`. Repetir los mismos valores de `numeroCredito`, `fecha` y `valor` devuelve `409 Conflict`. `valor` debe ser mayor que cero y ajustarse a `NUMERIC(19,2)` de PostgreSQL: como máximo 17 dígitos enteros y 2 dígitos decimales. Los valores no admitidos devuelven `400`; la API nunca los redondea silenciosamente.
 
-### List payments for a credit
+### Listar los pagos de un crédito
 
 ```powershell
 curl.exe -i http://localhost:8080/payments/12345 `
   -H "X-API-KEY: <your-api-key>"
 ```
 
-The response is ordered by `fecha` descending, with `id` descending as a deterministic tie-breaker. An unknown credit returns `404`; a missing or incorrect API key returns `401`.
+La respuesta se ordena por `fecha` de forma descendente y utiliza `id` descendente como criterio de desempate determinista. Un crédito desconocido devuelve `404`; una API Key ausente o incorrecta devuelve `401`.
 
-## Configuration
+## Configuración
 
-No secret is hardcoded or included in the image. Docker Compose requires every variable and fails during configuration when one is missing.
+Ningún secreto está escrito directamente en el código ni incluido en la imagen. Docker Compose requiere todas las variables y falla durante la configuración cuando falta alguna.
 
-| Variable | Purpose |
+| Variable | Propósito |
 |---|---|
-| `DB_NAME` | PostgreSQL database created by Docker Compose |
-| `DB_USERNAME` | PostgreSQL application user |
-| `DB_PASSWORD` | PostgreSQL password |
-| `API_KEY` | Expected value of the `X-API-KEY` header |
-| `DB_URL` | JDBC URL; Docker Compose supplies it to the application |
+| `DB_NAME` | Base de datos PostgreSQL creada por Docker Compose |
+| `DB_USERNAME` | Usuario de la aplicación en PostgreSQL |
+| `DB_PASSWORD` | Contraseña de PostgreSQL |
+| `API_KEY` | Valor esperado en el encabezado `X-API-KEY` |
+| `DB_URL` | URL JDBC; Docker Compose la suministra a la aplicación |
 
-For direct local execution, export `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, and `API_KEY`, then run `./mvnw spring-boot:run` or `.\mvnw.cmd spring-boot:run` on Windows.
+Para una ejecución local directa, exporte `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` y `API_KEY`; después ejecute `./mvnw spring-boot:run` o `.\mvnw.cmd spring-boot:run` en Windows.
 
-## Tests
+## Pruebas
 
-The test suite uses PostgreSQL 17.10 through Testcontainers, so Docker must be running.
+La suite de pruebas utiliza PostgreSQL 17.10 mediante Testcontainers, por lo que Docker debe estar en ejecución.
 
 ```powershell
 .\mvnw.cmd clean test
 ```
 
-Tests cover schema constraints, validation, database-enforced idempotency, duplicate conflict handling, ordering, error responses, health, API-key security, and the delivered reporting SQL.
+Las pruebas cubren las restricciones del esquema, la validación, la idempotencia garantizada por la base de datos, el manejo de conflictos por duplicados, el ordenamiento, las respuestas de error, el endpoint de salud, la seguridad mediante API Key y el SQL de reportes entregado.
 
-## SQL and indexes
+## SQL e índices
 
-The required reporting statements are in [`sql/queries.sql`](sql/queries.sql):
+Las consultas de reportes requeridas se encuentran en [`sql/queries.sql`](sql/queries.sql):
 
-- total paid, grouped by `numero_credito`;
-- top five credits by total paid within an inclusive date range, with deterministic tie ordering.
+- total pagado, agrupado por `numero_credito`;
+- los cinco créditos con mayor pago dentro de un rango inclusivo de fechas, con ordenamiento determinista en caso de empate.
 
-The unique B-tree created by `uk_payments_credit_date_value (numero_credito, fecha, valor)` is the authoritative idempotency mechanism, including concurrent requests. Its leading `numero_credito` column also narrows credit-history lookups before date ordering. `idx_payments_fecha_credito (fecha, numero_credito) INCLUDE (valor)` leads with the date-range predicate and covers the grouping key and aggregate value, which can avoid table reads during range reports. No unused indexes are added.
+El árbol B único creado por `uk_payments_credit_date_value (numero_credito, fecha, valor)` es el mecanismo definitivo de idempotencia, incluso ante solicitudes concurrentes. Su columna inicial `numero_credito` también acota las consultas del historial de un crédito antes de ordenar por fecha. `idx_payments_fecha_credito (fecha, numero_credito) INCLUDE (valor)` comienza con el predicado del rango de fechas y cubre la clave de agrupación y el valor agregado, lo que puede evitar lecturas de la tabla durante los reportes por rango. No se agregan índices que no se utilicen.
 
-## Error contract
+## Contrato de errores
 
-Validation and application errors use Spring `ProblemDetail` responses. Invalid or malformed requests return `400`, duplicates return `409`, missing payment histories return `404`, and unexpected failures return a generic `500` with an `errorId`. Missing or invalid API keys return `401`. Unexpected errors are logged with controlled metadata without returning stack traces to clients.
+Los errores de validación y de la aplicación utilizan respuestas `ProblemDetail` de Spring. Las solicitudes no válidas o mal formadas devuelven `400`, los duplicados devuelven `409`, los historiales de pagos inexistentes devuelven `404` y los fallos inesperados devuelven un `500` genérico con un `errorId`. Las API Keys ausentes o no válidas devuelven `401`. Los errores inesperados se registran con metadatos controlados sin devolver trazas de pila a los clientes.
 
-The delivered Compose configuration suppresses handled Hibernate tuple details and configures PostgreSQL to retain generic constraint errors without logging tuple details or failed statements. This privacy setting applies only to this Compose deployment; external PostgreSQL environments need equivalent logging configuration.
+La configuración de Compose entregada suprime los detalles de las tuplas gestionados por Hibernate y configura PostgreSQL para conservar errores genéricos de restricciones sin registrar detalles de las tuplas ni sentencias fallidas. Esta configuración de privacidad se aplica únicamente a este despliegue con Compose; los entornos externos de PostgreSQL requieren una configuración de registro equivalente.
 
-## Production analysis
+## Análisis de producción
 
-### 1. Intermittent HTTP 500 errors
+### 1. Errores HTTP 500 intermitentes
 
-1. Correlate the response `errorId` with application logs and the request time.
-2. Check exception type, affected endpoint, deployment version, and request rate.
-3. Inspect container restarts, memory/CPU pressure, thread pools, and connection-pool exhaustion.
-4. Compare failures with PostgreSQL availability, timeouts, locks, and network latency.
-5. Confirm environment variables and recent deployments without exposing secrets.
-6. Reproduce with sanitized inputs, then add a regression test before releasing the fix.
+1. Correlacionar el `errorId` de la respuesta con los logs de la aplicación y la hora de la solicitud.
+2. Revisar el tipo de excepción, el endpoint afectado, la versión desplegada y la tasa de solicitudes.
+3. Inspeccionar los reinicios de contenedores, la presión de memoria o CPU, los pools de hilos y el agotamiento del pool de conexiones.
+4. Comparar los fallos con la disponibilidad, los tiempos de espera, los bloqueos y la latencia de red de PostgreSQL.
+5. Confirmar las variables de entorno y los despliegues recientes sin exponer secretos.
+6. Reproducir el problema con datos sanitizados y agregar una prueba de regresión antes de publicar la corrección.
 
-### 2. Slow database responses
+### 2. Respuestas lentas de la base de datos
 
-1. Measure pool wait time and database latency before increasing timeouts or resources.
-2. Identify slow statements with `pg_stat_statements` and inspect `EXPLAIN (ANALYZE, BUFFERS)` safely.
-3. Check blocking locks, long transactions, connection count, CPU, memory, disk I/O, and storage capacity.
-4. Verify statistics and autovacuum health; run `ANALYZE` when evidence shows stale statistics.
-5. Compare predicates and sort/group operations with existing indexes; add an index only for a proven access pattern.
-6. Reduce oversized queries or transaction scope, load-test the change, and monitor regression metrics.
+1. Medir el tiempo de espera del pool y la latencia de la base de datos antes de aumentar los tiempos de espera o los recursos.
+2. Identificar las sentencias lentas con `pg_stat_statements` e inspeccionar `EXPLAIN (ANALYZE, BUFFERS)` de forma segura.
+3. Revisar los bloqueos, las transacciones prolongadas, la cantidad de conexiones, CPU, memoria, E/S de disco y capacidad de almacenamiento.
+4. Verificar las estadísticas y el estado de autovacuum; ejecutar `ANALYZE` cuando la evidencia indique que las estadísticas están desactualizadas.
+5. Comparar los predicados y las operaciones de ordenamiento o agrupación con los índices existentes; agregar un índice únicamente para un patrón de acceso comprobado.
+6. Reducir las consultas sobredimensionadas o el alcance de las transacciones, realizar pruebas de carga sobre el cambio y monitorear métricas de regresión.
 
-### 3. Financial-system metrics
+### 3. Métricas de un sistema financiero
 
-1. Request rate, success rate, and latency percentiles by endpoint and status code.
-2. Payment creation totals and monetary value, plus duplicate, validation, and 401 rates.
-3. Reconciliation discrepancies, failed writes, and data-integrity constraint violations.
-4. Database latency, errors, locks, deadlocks, connection-pool usage, and replication lag when applicable.
-5. JVM heap, garbage collection, threads, CPU, container memory, restarts, and availability.
-6. Alert on SLO burn rate and unusual payment volume or value without placing sensitive data in labels or logs.
+1. Tasa de solicitudes, tasa de éxito y percentiles de latencia por endpoint y código de estado.
+2. Cantidad y valor monetario de los pagos creados, además de tasas de duplicados, validaciones fallidas y respuestas `401`.
+3. Diferencias de conciliación, escrituras fallidas y violaciones de restricciones de integridad de datos.
+4. Latencia y errores de la base de datos, bloqueos, interbloqueos, uso del pool de conexiones y retraso de replicación cuando corresponda.
+5. Heap de la JVM, recolección de basura, hilos, CPU, memoria del contenedor, reinicios y disponibilidad.
+6. Alertas sobre el consumo del presupuesto de error del SLO y sobre volúmenes o valores de pago inusuales, sin incluir datos sensibles en etiquetas ni logs.
 
-## Use of AI tools
+## Uso de herramientas de IA
 
-AI tools were used as a pair-programming aid for requirement analysis, implementation suggestions, test-case design, Docker configuration, SQL review, and documentation. Every generated change was inspected against the technical-test document and the repository architecture. Validation included automated tests against real PostgreSQL, independent code/security reviews, and an end-to-end Docker Compose run covering authentication, creation, idempotency, ordering, not-found behavior, and both reporting queries.
+Se utilizaron herramientas de IA como apoyo de programación en pareja para el análisis de requisitos, las sugerencias de implementación, el diseño de casos de prueba, la configuración de Docker, la revisión de SQL y la documentación. Cada cambio generado se inspeccionó frente al documento de la prueba técnica y la arquitectura del repositorio. La validación incluyó pruebas automatizadas contra PostgreSQL real, revisiones independientes de código y seguridad, y una ejecución integral con Docker Compose que cubrió autenticación, creación, idempotencia, ordenamiento, comportamiento de recurso no encontrado y ambas consultas de reportes.
