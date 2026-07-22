@@ -1,8 +1,12 @@
 package com.koa.payments.persistence;
 
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -162,27 +166,63 @@ class PaymentSchemaIntegrationTest {
 	}
 
 	@Test
-	void retrievesTopFiveCreditsWithinDateRange() {
-		LocalDate includedDate = LocalDate.of(2026, 1, 15);
-		insertPayment("C1", new BigDecimal("100.00"), includedDate);
-		insertPayment("C1", new BigDecimal("600.00"), LocalDate.of(2026, 1, 16));
-		insertPayment("C2", new BigDecimal("200.00"), includedDate);
-		insertPayment("C3", new BigDecimal("300.00"), includedDate);
-		insertPayment("C4", new BigDecimal("400.00"), includedDate);
-		insertPayment("C5", new BigDecimal("500.00"), includedDate);
-		insertPayment("C6", new BigDecimal("600.00"), includedDate);
-		insertPayment("OUTSIDE", new BigDecimal("10000.00"), LocalDate.of(2025, 12, 31));
+	void executesDeliveredReportingQueries() throws IOException {
+		insertPayment("A-CREDIT", new BigDecimal("100.00"), LocalDate.of(2026, 1, 1));
+		insertPayment("A-CREDIT", new BigDecimal("500.00"), LocalDate.of(2026, 6, 15));
+		insertPayment("B-CREDIT", new BigDecimal("600.00"), LocalDate.of(2026, 12, 31));
+		insertPayment("C-CREDIT", new BigDecimal("500.00"), LocalDate.of(2026, 6, 15));
+		insertPayment("D-CREDIT", new BigDecimal("400.00"), LocalDate.of(2026, 6, 15));
+		insertPayment("E-CREDIT", new BigDecimal("300.00"), LocalDate.of(2026, 6, 15));
+		insertPayment("F-CREDIT", new BigDecimal("200.00"), LocalDate.of(2026, 6, 15));
+		insertPayment("OUTSIDE-BEFORE", new BigDecimal("10000.00"), LocalDate.of(2025, 12, 31));
+		insertPayment("OUTSIDE-AFTER", new BigDecimal("11000.00"), LocalDate.of(2027, 1, 1));
 
-		List<String> topCredits = jdbcTemplate.queryForList("""
-				SELECT numero_credito
-				FROM payments
-				WHERE fecha BETWEEN ? AND ?
-				GROUP BY numero_credito
-				ORDER BY SUM(valor) DESC
-				LIMIT 5
-				""", String.class, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31));
+		List<String> reportingQueries = loadReportingQueries();
+		List<ReportingTotal> totalsByCredit = executeReportingQuery(reportingQueries.get(0));
+		List<ReportingTotal> topFiveWithinDateRange = executeReportingQuery(reportingQueries.get(1));
 
-		assertEquals(List.of("C1", "C6", "C5", "C4", "C3"), topCredits);
+		assertEquals(List.of(
+				new ReportingTotal("A-CREDIT", new BigDecimal("600.00")),
+				new ReportingTotal("B-CREDIT", new BigDecimal("600.00")),
+				new ReportingTotal("C-CREDIT", new BigDecimal("500.00")),
+				new ReportingTotal("D-CREDIT", new BigDecimal("400.00")),
+				new ReportingTotal("E-CREDIT", new BigDecimal("300.00")),
+				new ReportingTotal("F-CREDIT", new BigDecimal("200.00")),
+				new ReportingTotal("OUTSIDE-AFTER", new BigDecimal("11000.00")),
+				new ReportingTotal("OUTSIDE-BEFORE", new BigDecimal("10000.00"))), totalsByCredit);
+		assertEquals(List.of(
+				new ReportingTotal("A-CREDIT", new BigDecimal("600.00")),
+				new ReportingTotal("B-CREDIT", new BigDecimal("600.00")),
+				new ReportingTotal("C-CREDIT", new BigDecimal("500.00")),
+				new ReportingTotal("D-CREDIT", new BigDecimal("400.00")),
+				new ReportingTotal("E-CREDIT", new BigDecimal("300.00"))), topFiveWithinDateRange);
+	}
+
+	private List<String> loadReportingQueries() throws IOException {
+		Path queryFile = Path.of(System.getProperty("user.dir"), "sql", "queries.sql")
+				.toAbsolutePath()
+				.normalize();
+		assertTrue(
+				Files.isRegularFile(queryFile),
+				() -> "Required reporting query artifact is missing: " + queryFile);
+
+		List<String> queries = Arrays.stream(Files.readString(queryFile).split(";"))
+				.map(String::trim)
+				.filter(query -> !query.isBlank())
+				.toList();
+		assertEquals(
+				2,
+				queries.size(),
+				"sql/queries.sql must contain exactly the two required reporting statements");
+		return queries;
+	}
+
+	private List<ReportingTotal> executeReportingQuery(String query) {
+		return jdbcTemplate.query(
+				query,
+				(resultSet, rowNumber) -> new ReportingTotal(
+						resultSet.getString("numero_credito"),
+						resultSet.getBigDecimal("total_pagado")));
 	}
 
 	private void insertPayment(String numeroCredito, BigDecimal valor, LocalDate fecha) {
@@ -196,6 +236,9 @@ class PaymentSchemaIntegrationTest {
 		Throwable cause = exception.getMostSpecificCause();
 		assertTrue(cause instanceof SQLException);
 		assertEquals(expectedSqlState, ((SQLException) cause).getSQLState());
+	}
+
+	private record ReportingTotal(String creditNumber, BigDecimal totalPaid) {
 	}
 
 }

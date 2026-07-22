@@ -1,0 +1,16 @@
+.git
+.gitattributes
+.gitignore
+.agents
+.atl
+.codegraph
+.idea
+.vscode
+target
+build
+.env
+.env.*
+README.md
+sql
+*.iml
+*.log
