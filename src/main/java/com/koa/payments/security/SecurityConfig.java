@@ -11,14 +11,19 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
 
-	private static final RequestMatcher PUBLIC_HEALTH_REQUEST = request ->
-			HttpMethod.GET.matches(request.getMethod())
-					&& (request.getContextPath() + "/health").equals(request.getRequestURI());
+	private static final RequestMatcher PUBLIC_HEALTH_AND_API_DOCS_GET_REQUESTS = new OrRequestMatcher(
+			PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/health"),
+			PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/swagger-ui.html"),
+			PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/swagger-ui/**"),
+			PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/v3/api-docs"),
+			PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/v3/api-docs/**"));
 
 	private final String apiKey;
 
@@ -33,7 +38,7 @@ public class SecurityConfig {
 		ApiKeyFilter apiKeyFilter = new ApiKeyFilter(
 				apiKey,
 				unauthorizedEntryPoint,
-				PUBLIC_HEALTH_REQUEST);
+				PUBLIC_HEALTH_AND_API_DOCS_GET_REQUESTS);
 
 		return http
 				.csrf(csrf -> csrf.disable())
@@ -44,7 +49,7 @@ public class SecurityConfig {
 				.exceptionHandling(exceptions -> exceptions
 						.authenticationEntryPoint(unauthorizedEntryPoint))
 				.authorizeHttpRequests(authorize -> authorize
-						.requestMatchers(PUBLIC_HEALTH_REQUEST).permitAll()
+						.requestMatchers(PUBLIC_HEALTH_AND_API_DOCS_GET_REQUESTS).permitAll()
 						.anyRequest().authenticated())
 				.addFilterBefore(apiKeyFilter, UsernamePasswordAuthenticationFilter.class)
 				.build();
