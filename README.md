@@ -23,6 +23,20 @@ Requisitos: Docker Engine con Docker Compose v2.
 
 Para los inicios posteriores, utilice `docker compose up`. Detenga y elimine los contenedores con `docker compose down`; agregue `-v` únicamente cuando se puedan eliminar los datos de la base de datos local.
 
+## Acceso local a PostgreSQL
+
+Con el stack activo, DBeaver u otro cliente local puede conectarse con estos datos:
+
+| Campo | Valor |
+|---|---|
+| Host | `localhost` |
+| Puerto | `5433` |
+| Base de datos | Valor de `DB_NAME` en `.env` |
+| Usuario | Valor de `DB_USERNAME` en `.env` |
+| Contraseña | Valor de `DB_PASSWORD` en `.env` |
+
+El puerto se publica únicamente en la interfaz loopback del equipo. `API_KEY` protege las solicitudes HTTP y no interviene en la autenticación de PostgreSQL.
+
 ## Arquitectura
 
 Las solicitudes de pagos siguen una única dirección: `controller -> service -> repository -> PostgreSQL`. El mapeo de los DTO está aislado de las responsabilidades de transporte, negocio y persistencia.
@@ -39,7 +53,9 @@ src/main/java/com/koa/payments
 |   |-- repository/PaymentRepository.java
 |   `-- service/PaymentService.java
 |-- security/{ApiKeyFilter,SecurityConfig}.java
-|-- shared/exception/GlobalExceptionHandler.java
+|-- shared
+|   |-- documentation/OpenApiConfig.java
+|   `-- exception/GlobalExceptionHandler.java
 `-- PaymentsApiApplication.java
 ```
 
@@ -47,7 +63,7 @@ El esquema de producción tiene una única fuente de verdad en [`src/main/resour
 
 ## Endpoints
 
-Solo `GET /health` es público. Todas las demás solicitudes requieren el encabezado `X-API-KEY`.
+`GET /health` y los recursos de documentación Swagger/OpenAPI son públicos. Los endpoints de pagos y cualquier otra solicitud requieren el encabezado `X-API-KEY`.
 
 | Método | Ruta | Resultado |
 |---|---|---|
@@ -74,6 +90,25 @@ curl.exe -i http://localhost:8080/payments/12345 `
 ```
 
 La respuesta se ordena por `fecha` de forma descendente y utiliza `id` descendente como criterio de desempate determinista. Un crédito desconocido devuelve `404`; una API Key ausente o incorrecta devuelve `401`.
+
+## Documentación OpenAPI y Swagger UI
+
+La especificación OpenAPI y la interfaz Swagger UI están disponibles con la aplicación en ejecución:
+
+| Recurso | URL |
+|---|---|
+| Swagger UI | `http://localhost:8080/swagger-ui.html` |
+| OpenAPI JSON | `http://localhost:8080/v3/api-docs` |
+
+La interfaz puede abrirse directamente en un navegador y la especificación puede verificarse con:
+
+```powershell
+curl.exe -i http://localhost:8080/v3/api-docs
+```
+
+> **Excepción deliberada para la evaluación:** las solicitudes `GET` de Swagger UI y OpenAPI son públicas para que el evaluador pueda revisar y probar la API sin configurar extensiones del navegador. Esta excepción amplía de forma consciente el acceso público más allá de `GET /health`; los endpoints `/payments` continúan protegidos por `X-API-KEY`.
+
+El botón **Authorize** configura la API Key para ejecutar las operaciones de pagos desde Swagger. En un despliegue de producción, la documentación debe deshabilitarse mediante `springdoc.api-docs.enabled=false` y `springdoc.swagger-ui.enabled=false`, o protegerse con un mecanismo de acceso separado.
 
 ## Configuración
 
@@ -106,7 +141,7 @@ Las consultas de reportes requeridas se encuentran en [`sql/queries.sql`](sql/qu
 - total pagado, agrupado por `numero_credito`;
 - los cinco créditos con mayor pago dentro de un rango inclusivo de fechas, con ordenamiento determinista en caso de empate.
 
-El árbol B único creado por `uk_payments_credit_date_value (numero_credito, fecha, valor)` es el mecanismo definitivo de idempotencia, incluso ante solicitudes concurrentes. Su columna inicial `numero_credito` también acota las consultas del historial de un crédito antes de ordenar por fecha. `idx_payments_fecha_credito (fecha, numero_credito) INCLUDE (valor)` comienza con el predicado del rango de fechas y cubre la clave de agrupación y el valor agregado, lo que puede evitar lecturas de la tabla durante los reportes por rango. No se agregan índices que no se utilicen.
+La clave primaria crea el árbol B único `payments_pkey (id)`, que aporta una identidad estable por fila y búsquedas puntuales por `id`; no elimina el costo del ordenamiento por fecha del repositorio. La restricción `uk_payments_credit_date_value` crea otro árbol B único sobre `(numero_credito, fecha, valor)`: garantiza la idempotencia incluso ante solicitudes concurrentes y puede servir a rutas de acceso compatibles con su prefijo, según el planificador. El índice explícito `idx_payments_fecha_credito (fecha, numero_credito) INCLUDE (valor)` se alinea con los reportes por rango de fechas y puede permitir una lectura solo de índice cuando el planificador, las estadísticas y la visibilidad de las páginas lo favorecen, pero no la garantiza. La selección efectiva depende de cada consulta y de las estadísticas; consulte la [documentación de índices de PostgreSQL](https://www.postgresql.org/docs/17/indexes.html).
 
 ## Contrato de errores
 
@@ -145,4 +180,26 @@ La configuración de Compose entregada suprime los detalles de las tuplas gestio
 
 ## Uso de herramientas de IA
 
-Se utilizaron herramientas de IA como apoyo de programación en pareja para el análisis de requisitos, las sugerencias de implementación, el diseño de casos de prueba, la configuración de Docker, la revisión de SQL y la documentación. Cada cambio generado se inspeccionó frente al documento de la prueba técnica y la arquitectura del repositorio. La validación incluyó pruebas automatizadas contra PostgreSQL real, revisiones independientes de código y seguridad, y una ejecución integral con Docker Compose que cubrió autenticación, creación, idempotencia, ordenamiento, comportamiento de recurso no encontrado y ambas consultas de reportes.
+Durante el desarrollo se utilizó OpenAI Codex, configurado mediante el ecosistema Gentle-AI, como herramienta de asistencia para la planificación, implementación y revisión del proyecto.
+
+El trabajo siguió un flujo inspirado en Spec-Driven Development (SDD): análisis de requisitos, definición del diseño, descomposición en tareas, implementación y verificación. Engram se utilizó como memoria persistente para conservar entre sesiones decisiones técnicas, restricciones, hallazgos y resultados de validación.
+
+La asistencia de IA se empleó principalmente para:
+
+- Analizar los requisitos y proponer la arquitectura inicial en capas.
+- Revisar código, SQL, pruebas, Docker y documentación.
+- Identificar posibles problemas de seguridad, concurrencia, mantenibilidad y manejo de errores.
+- Contrastar decisiones con documentación técnica oficial.
+
+Todo el contenido generado fue tratado como una propuesta y revisado antes de incorporarse. La validación final incluyó:
+
+- Revisión manual del código y de las decisiones de diseño.
+- 68 pruebas Maven, de las cuales 43 son pruebas de integración con PostgreSQL mediante Testcontainers.
+- Compilación y ejecución completa mediante Docker Compose.
+- Pruebas manuales de los endpoints con Postman.
+- Verificación de datos, restricciones e índices con DBeaver.
+- Comprobación de que no existen secretos escritos directamente en el código.
+
+La IA apoyó y aceleró el proceso de desarrollo, pero la selección de las soluciones, su validación y la responsabilidad sobre el resultado final permanecieron a cargo de mi parte.
+
+Consulte la [documentación de Gentle-ai](https://github.com/Gentleman-Programming/gentle-ai).
