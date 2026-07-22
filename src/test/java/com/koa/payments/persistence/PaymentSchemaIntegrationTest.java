@@ -130,7 +130,7 @@ class PaymentSchemaIntegrationTest {
 				FROM pg_indexes
 				WHERE schemaname = current_schema()
 				  AND tablename = 'payments'
-				  AND indexname IN ('uq_payments_idempotency', 'idx_payments_fecha_credito')
+				  AND indexname IN ('uk_payments_credit_date_value', 'idx_payments_fecha_credito')
 				ORDER BY indexname
 				""", String.class);
 

@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS payments (
         CHECK (numero_credito ~ '[^[:space:]]'),
     CONSTRAINT chk_payments_valor_positive
         CHECK (valor > 0),
-    CONSTRAINT uq_payments_idempotency
+    CONSTRAINT uk_payments_credit_date_value
         UNIQUE (numero_credito, fecha, valor)
 );
 
